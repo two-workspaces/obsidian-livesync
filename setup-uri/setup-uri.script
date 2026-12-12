@@ -1,0 +1,74 @@
+%% Prints a Setup URI for the Self-hosted LiveSync plugin, run at boot by
+%% railway-entrypoint.sh with CouchDB's own Erlang (no extra runtime in the image):
+%%   erlexec ... -eval 'file:script("/opt/railway/setup-uri.script")'
+%%
+%% settings.template.json is what the plugin's own generator (upstream
+%% utils/setup/generate_setup_uri.ts, persistent mode) encrypts, with placeholders
+%% for this deploy's values; make-template.ts regenerates it. The encryption below
+%% is the plugin's "%$" format (octagonal-wheels encryptWithEphemeralSalt):
+%%   PBKDF2-SHA256(passphrase, salt, 310000) -> HKDF-SHA256(hkdfSalt) -> AES-256-GCM,
+%%   base64(pbkdf2Salt(32) | iv(12) | hkdfSalt(32) | ciphertext | tag(16)).
+%% Round-trip tested against upstream's decoder (test-roundtrip.ts).
+Env = fun(K) -> case os:getenv(K) of false -> ""; V -> V end end,
+Bin = fun(S) -> unicode:characters_to_binary(S) end,
+Hex = fun(B) -> binary:encode_hex(B, uppercase) end,
+%% encodeURIComponent: keep A-Z a-z 0-9 - _ . ! ~ * ' ( ), percent-encode other bytes
+UriComp = fun(B) -> << <<(if (C >= $A andalso C =< $Z) orelse (C >= $a andalso C =< $z) orelse
+                               (C >= $0 andalso C =< $9) orelse C =:= $- orelse C =:= $_ orelse
+                               C =:= $. orelse C =:= $! orelse C =:= $~ orelse C =:= $* orelse
+                               C =:= $' orelse C =:= $( orelse C =:= $) -> <<C>>;
+                             true -> <<"%", (Hex(<<C>>))/binary>> end)/binary>> || <<C>> <= B >> end,
+%% URLSearchParams (application/x-www-form-urlencoded): keep A-Z a-z 0-9 * - . _, space -> +
+FormEnc = fun(B) -> << <<(if (C >= $A andalso C =< $Z) orelse (C >= $a andalso C =< $z) orelse
+                               (C >= $0 andalso C =< $9) orelse C =:= $* orelse C =:= $- orelse
+                               C =:= $. orelse C =:= $_ -> <<C>>;
+                             C =:= $\s -> <<"+">>;
+                             true -> <<"%", (Hex(<<C>>))/binary>> end)/binary>> || <<C>> <= B >> end,
+JsonEsc = fun(B) -> << <<(case C of
+                              $" -> <<"\\\"">>;
+                              $\\ -> <<"\\\\">>;
+                              _ when C < 16#20 -> <<"\\u00", (binary:encode_hex(<<C>>, lowercase))/binary>>;
+                              _ -> <<C>>
+                            end)/binary>> || <<C>> <= B >> end,
+Base36 = fun B36(0, Acc) -> Acc;
+             B36(N, Acc) -> B36(N div 36, [lists:nth(N rem 36 + 1, "0123456789abcdefghijklmnopqrstuvwxyz") | Acc]) end,
+Host = Env("LIVESYNC_HOST"),
+Domain = case uri_string:parse(Host) of
+             #{host := H, port := P} -> H ++ ":" ++ integer_to_list(P);
+             #{host := H} -> H
+         end,
+User = Bin(Env("COUCHDB_USER")),
+Pass = Bin(Env("COUCHDB_PASSWORD")),
+Db = Bin(Env("COUCHDB_DATABASE")),
+%% createRemoteConfigurationId(): remote-<ms base36>-<6 random base36>
+Rand = [lists:nth(rand:uniform(36), "0123456789abcdefghijklmnopqrstuvwxyz") || _ <- lists:seq(1, 6)],
+RemoteId = "remote-" ++ Base36(erlang:system_time(millisecond), []) ++ "-" ++ Rand,
+Values = #{<<"@@HOST@@">> => JsonEsc(Bin(Host)),
+           <<"@@DOMAIN@@">> => JsonEsc(Bin(Domain)),
+           <<"@@USER@@">> => JsonEsc(User),
+           <<"@@PASS@@">> => JsonEsc(Pass),
+           <<"@@DB@@">> => JsonEsc(Db),
+           <<"@@USERENC@@">> => JsonEsc(UriComp(User)),
+           <<"@@PASSENC@@">> => JsonEsc(UriComp(Pass)),
+           <<"@@DBENC@@">> => JsonEsc(FormEnc(Db)),
+           <<"@@E2E@@">> => JsonEsc(Bin(Env("LIVESYNC_PASSPHRASE"))),
+           <<"@@IDKEY@@">> => Bin(string:lowercase(Env("LIVESYNC_ID_KEY"))),
+           <<"@@REMOTEID@@">> => Bin(RemoteId)},
+{ok, Template} = file:read_file(Env("SETUP_URI_TEMPLATE")),
+%% one pass over the template, so a value that happens to look like a placeholder stays as is
+Parts = re:split(string:trim(Template), "(@@[A-Z0-9]+@@)", [{return, binary}]),
+Plain = iolist_to_binary([maps:get(P, Values, P) || P <- Parts]),
+{match, _} = re:run(Plain, "^\\{.*\\}$", [dotall]),
+nomatch = re:run(Plain, "@@[A-Z0-9]+@@"),
+%% encryptWithEphemeralSalt(JSON, passphrase)
+Passphrase = Bin(Env("SETUP_URI_PASSPHRASE")),
+Pbkdf2Salt = crypto:strong_rand_bytes(32),
+Master = crypto:pbkdf2_hmac(sha256, Passphrase, Pbkdf2Salt, 310000, 32),
+HkdfSalt = crypto:strong_rand_bytes(32),
+Prk = crypto:mac(hmac, sha256, HkdfSalt, Master),
+Key = crypto:mac(hmac, sha256, Prk, <<1>>),
+Iv = crypto:strong_rand_bytes(12),
+{Cipher, Tag} = crypto:crypto_one_time_aead(aes_256_gcm, Key, Iv, Plain, <<>>, 16, true),
+Encrypted = <<"%$", (base64:encode(<<Pbkdf2Salt/binary, Iv/binary, HkdfSalt/binary, Cipher/binary, Tag/binary>>))/binary>>,
+io:format("~s~n", [<<"obsidian://setuplivesync?settings=", (UriComp(Encrypted))/binary>>]),
+ok.

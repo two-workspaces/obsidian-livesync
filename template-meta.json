@@ -1,0 +1,7 @@
+{
+  "name": "Obsidian LiveSync",
+  "short_name": "LiveSync",
+  "description": "Self-hosted CouchDB server to sync your Obsidian vault across devices",
+  "category": "Storage",
+  "image": "https://raw.githubusercontent.com/two-workspaces/obsidian-livesync/main/icon.svg"
+}

@@ -1,0 +1,83 @@
+{
+  "services": {
+    "d4c36c42-bc10-48a4-a099-be57d7746a2f": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/obsidian-livesync/main/icon.svg",
+      "name": "LiveSync",
+      "build": {
+        "dockerfilePath": "Dockerfile"
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/_up",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "requiredMountPath": "/opt/couchdb/data"
+      },
+      "source": {
+        "repo": "https://github.com/two-workspaces/obsidian-livesync",
+        "rootDirectory": null
+      },
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:5984": {
+            "port": 5984
+          }
+        },
+        "tcpProxies": {}
+      },
+      "volumeMounts": {
+        "b8659689-c1a0-4d4b-a9d5-598d79c075ed": {
+          "mountPath": "/opt/couchdb/data"
+        }
+      },
+      "variables": {
+        "PORT": {
+          "defaultValue": "5984",
+          "description": "Port CouchDB listens on; leave it at 5984.",
+          "isOptional": false
+        },
+        "COUCHDB_USER": {
+          "defaultValue": "obsidian-${{secret(6, \"abcdefghijklmnopqrstuvwxyz0123456789\")}}",
+          "description": "CouchDB admin username, which the plugin signs in with. Generated at deploy so strangers can't guess it; change it and redeploy to rename.",
+          "isOptional": false
+        },
+        "COUCHDB_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "CouchDB admin password (12+ characters; letters, digits and . _ ~ ! @ $ % ^ & * + = : , / ? -). Generated at deploy; change it here and redeploy, then update it in the plugin on each device.",
+          "isOptional": false
+        },
+        "COUCHDB_SECRET": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Signs CouchDB's login cookies, generated at deploy. Changing it signs out cookie sessions.",
+          "isOptional": false
+        },
+        "COUCHDB_DATABASE": {
+          "defaultValue": "obsidiannotes",
+          "description": "Database created on first boot for your first vault and used in the Setup URI. Each vault needs its own database; empty creates none.",
+          "isOptional": true
+        },
+        "LIVESYNC_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Address your devices use to reach this server, written into the Setup URI. On a custom domain, set it to https://your.domain and redeploy.",
+          "isOptional": false
+        },
+        "LIVESYNC_PASSPHRASE": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "End-to-end encryption passphrase for the vault, put in the Setup URI; notes are encrypted on your devices before they reach the server. Keep a copy; don't change it after the first device is set up.",
+          "isOptional": false
+        },
+        "SETUP_URI_PASSPHRASE": {
+          "defaultValue": "${{secret(20, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Passphrase that opens the Setup URI printed in the deploy logs. Generated at deploy.",
+          "isOptional": false
+        },
+        "CORS_ORIGINS": {
+          "defaultValue": "app://obsidian.md,capacitor://localhost,http://localhost",
+          "description": "Origins allowed to call CouchDB from a browser context: Obsidian desktop, mobile and localhost. Leave as is.",
+          "isOptional": true
+        }
+      }
+    }
+  },
+  "buckets": {}
+}
