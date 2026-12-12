@@ -43,7 +43,7 @@
         },
         "COUCHDB_PASSWORD": {
           "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
-          "description": "CouchDB admin password (12+ characters; letters, digits and . _ ~ ! @ $ % ^ & * + = : , / ? -). Generated at deploy; change it here and redeploy, then update it in the plugin on each device.",
+          "description": "CouchDB admin password (12+ characters, no spaces), generated at deploy. To change it, edit it here and redeploy, then update it in the plugin on each device.",
           "isOptional": false
         },
         "COUCHDB_SECRET": {

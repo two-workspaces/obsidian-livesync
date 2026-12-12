@@ -39,9 +39,8 @@ uripass="${SETUP_URI_PASSPHRASE:-}"
   park "COUCHDB_USER must be 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit (it is set to: '$user')."
 [ "${#pass}" -ge 12 ] ||
   park "COUCHDB_PASSWORD must be at least 12 characters (it has ${#pass}). The template generates one; restore it, or set a longer one and redeploy."
-# The password goes into CouchDB's ini file, where spaces, ';' and quotes would be misread.
-[[ "$pass" =~ ^[A-Za-z0-9._~!@$%^\&*+=:,/?-]+$ ]] ||
-  park "COUCHDB_PASSWORD may contain only letters, digits and . _ ~ ! @ \$ % ^ & * + = : , / ? - (no spaces, quotes, ';', '#' or backslashes)."
+[[ "$pass" =~ ^[[:graph:]]+$ ]] ||
+  park "COUCHDB_PASSWORD must not contain spaces, line breaks or other invisible characters."
 [ "$pass" != "$user" ] || park "COUCHDB_PASSWORD must not be the same as COUCHDB_USER."
 [[ "$secret" =~ ^[A-Za-z0-9._-]{16,}$ ]] ||
   park "COUCHDB_SECRET must be at least 16 letters, digits, dots, dashes or underscores. The template generates one; restore it, or set a new random value (changing it signs out cookie sessions)."
@@ -79,6 +78,33 @@ if [ ! -s "$DATA/.railway-uuid" ]; then
   od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$DATA/.railway-uuid"
 fi
 uuid=$(tr -cd 'a-f0-9' < "$DATA/.railway-uuid")
+
+# --- admin password hash, kept on the volume ----------------------------------------------
+# Given a plain-text admin password, CouchDB hashes it with a new salt on every boot, and
+# that signs out every cookie session (Fauxton). So hash it here, the way CouchDB does
+# (PBKDF2-SHA256, 600000 iterations), and reuse the hash while the password is unchanged.
+pbkdf2() {
+  openssl kdf -keylen 32 -kdfopt digest:SHA256 -kdfopt "pass:$1" -kdfopt "salt:$2" -kdfopt iter:600000 PBKDF2 2>/dev/null |
+    tr -d ':\n' | tr 'A-F' 'a-f'
+}
+hashfile="$DATA/.railway-admin-hash"
+admin=""
+if [ -s "$hashfile" ] && read -r huser hval < "$hashfile" && [ "$huser" = "$user" ]; then
+  hkey=${hval#-pbkdf2:sha256-}; hkey=${hkey%%,*}
+  hsalt=${hval#*,}; hsalt=${hsalt%%,*}
+  [ -n "$hkey" ] && [ "$(pbkdf2 "$pass" "$hsalt")" = "$hkey" ] && admin="$hval"
+fi
+if [ -z "$admin" ]; then
+  hsalt=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+  hkey=$(pbkdf2 "$pass" "$hsalt")
+  if [[ "$hkey" =~ ^[0-9a-f]{64}$ ]]; then
+    admin="-pbkdf2:sha256-$hkey,$hsalt,600000"
+    printf '%s %s\n' "$user" "$admin" > "$hashfile"
+  else
+    log "could not hash the admin password with openssl; CouchDB hashes it itself (cookie sessions end at each restart)"
+    admin="$pass"
+  fi
+fi
 
 # --- CouchDB settings, rewritten on every boot ------------------------------------------
 # These are the settings the plugin's own "Check server requirements" asks for
@@ -123,7 +149,7 @@ origins = $origins
 level = ${COUCHDB_LOG_LEVEL:-warning}
 
 [admins]
-$user = $pass
+$user = $admin
 EOF
 umask 022
 
