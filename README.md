@@ -43,15 +43,17 @@
 
 **More vaults.** Each vault needs its own database: in the plugin's manual setup, enter a new database name and the plugin creates it, or create it in Fauxton at `https://<domain>/_utils`.
 
-**Fauxton and other users.** CouchDB's admin UI is at `/_utils`, behind the same login. Server settings come from the variables on every boot; changes made in Fauxton's *Configuration* page last until the next restart. Users you add to the `_users` database are kept on the volume.
+**Fauxton and other users.** CouchDB's admin UI is at `/_utils`, behind the same login. Server settings come from the variables on every boot; changes made in Fauxton's *Configuration* page last until the next restart. Users you add to the `_users` database are kept on the volume and can't open a vault until you add them to its permissions. The server is already set up the way the plugin's `couchdb-init.sh` would leave it, so there is no need to run it.
 
-**Wrong passwords.** CouchDB locks a username for five minutes after five failed logins. Behind Railway's proxy that applies to all devices at once, which is why the generated username is not a guessable `admin`.
+**First boot.** CouchDB logs one `database_does_not_exist` error about `_users` on its very first start while it creates its system databases; it is harmless and doesn't come back.
 
-**Large files.** Railway's proxy and CouchDB accept requests far larger than the plugin's chunks (tested with 50 MB), so attachments and big notes sync.
+**Wrong passwords.** CouchDB locks a username for five minutes after repeated failed logins. Behind Railway's proxy CouchDB sees the proxy's addresses rather than your devices', so a lock hits every device using that username; that is why the generated username is not a guessable `admin`.
+
+**Large files.** The plugin splits files into small chunks (100 KB by default), and Railway's proxy and CouchDB take much larger requests: a 50 MB attachment and a 40 MB document went through the public domain intact.
 
 **Custom domain.** Add it to the service, set `LIVESYNC_URL` to `https://your.domain` and redeploy, so the Setup URI points at it.
 
-**Memory.** Measured on Railway: CouchDB uses about 0.1 GB at rest and stays well under 0.5 GB while syncing a vault, so it fits Railway's Free plan. Below 192 MB the service shows a page that says to raise the limit.
+**Memory.** Measured on Railway: CouchDB uses about 0.1 GB at rest and peaked at 0.17 GB while three vaults of 1,000 notes each replicated at once next to a 50 MB upload, so it fits the 0.5 GB of Railway's Free plan. The one thing that needs more is reading a single JSON document of tens of MB, which the plugin never writes (40 MB took about 0.5 GB); if CouchDB is ever killed for memory it starts again by itself. Below 192 MB the service shows a page that says to raise the limit.
 
 **Upgrades.** The template pins a CouchDB release. Each new release is tested and pushed to the template's repository, and Railway offers it to your deploys as an update; CouchDB upgrades its database files in place.
 
