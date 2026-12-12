@@ -127,6 +127,20 @@ $user = $pass
 EOF
 umask 022
 
+# --- Erlang schedulers -------------------------------------------------------------------
+# Erlang starts one scheduler per host CPU (48 on Railway), each with its own memory
+# pools: ~110 MB of overhead at rest. Size them to the service's vCPUs instead, at most 4,
+# which is plenty for syncing vaults. Set ERL_FLAGS yourself to override.
+if [ -z "${ERL_FLAGS:-}" ]; then
+  cpus=$(nproc 2>/dev/null || echo 2)
+  if [ -r /sys/fs/cgroup/cpu.max ] && read -r quota period < /sys/fs/cgroup/cpu.max && [ "$quota" != max ]; then
+    cpus=$(( (quota + period - 1) / period ))
+  fi
+  [ "$cpus" -gt 4 ] 2>/dev/null && cpus=4
+  [ "$cpus" -ge 1 ] 2>/dev/null || cpus=1
+  export ERL_FLAGS="+S $cpus:$cpus +SDcpu $cpus:$cpus"
+fi
+
 # --- run CouchDB; on a crash show why, then try again ------------------------------------
 child=""
 trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; [ -n "$child" ] && wait "$child"; exit 0' TERM INT
@@ -174,7 +188,8 @@ print_setup_uri() {
         COUCHDB_USER="$user" COUCHDB_PASSWORD="$pass" COUCHDB_DATABASE="$db" \
         LIVESYNC_PASSPHRASE="$e2e" SETUP_URI_PASSPHRASE="$uripass" \
         LIVESYNC_ID_KEY="$(tr -cd 'a-f0-9' < "$DATA/.railway-id-key")" \
-        timeout 60 "$erts/bin/erlexec" -boot /opt/couchdb/releases/start_clean -noshell -noinput -pa "$crypto" \
+        timeout 60 "$erts/bin/erlexec" +S 1:1 +SDcpu 1:1 +SDio 1 -boot /opt/couchdb/releases/start_clean \
+        -noshell -noinput -pa "$crypto" \
         -eval "$run" 2>&1)
   case "$out" in
     "obsidian://setuplivesync?settings="*)

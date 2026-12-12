@@ -3,5 +3,6 @@
   "short_name": "LiveSync",
   "description": "Self-hosted CouchDB server to sync your Obsidian vault across devices",
   "category": "Storage",
-  "image": "https://raw.githubusercontent.com/two-workspaces/obsidian-livesync/main/icon.svg"
+  "image": "https://raw.githubusercontent.com/two-workspaces/obsidian-livesync/main/icon.svg",
+  "id": "7d5e9bf2-bd30-42ca-aa85-4cf935e4fb95"
 }
